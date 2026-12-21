@@ -40,13 +40,16 @@ jobs:
             -o yerler.osm.pbf --overwrite --omit-referenced
           osmium tags-filter turkiye.osm.pbf n/highway=speed_camera \
             -o kameralar.osm.pbf --overwrite --omit-referenced
+          # Ortalama hız koridorları: üyeleri (başlangıç/bitiş noktaları) de gelsin.
+          osmium tags-filter turkiye.osm.pbf r/enforcement=average_speed \
+            -o koridorlar.osm.pbf --overwrite
           ls -la *.pbf
 
       - name: Virajlı yolları hesapla
         run: python3 tools/virajli.py yollar.osm.pbf yerler.osm.pbf virajli.json.gz
 
       - name: Sabit kameraları çıkar
-        run: python3 tools/kameralar.py kameralar.osm.pbf kameralar.json
+        run: python3 tools/kameralar.py kameralar.osm.pbf kameralar.json koridorlar.osm.pbf
 
       - name: Yayınla
         env:
