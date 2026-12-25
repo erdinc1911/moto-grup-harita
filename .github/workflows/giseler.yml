@@ -1,0 +1,39 @@
+name: Gişe konumları
+
+# Elle çalıştırılır: sitedeki ücret tablosunda konumu eksik gişeleri OpenStreetMap'ten bulur.
+# Sonuç (bulunan / belirsiz / bulunamayan) çıktı olarak bırakılır; tabloya elle değil
+# kontrol edilerek işlenir.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  giseler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Araçları kur
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q osmium-tool
+          pip install --quiet osmium
+
+      - name: Türkiye OSM verisi ve ücret tablosu
+        run: |
+          curl -sfL --retry 3 -o turkiye.osm.pbf https://download.geofabrik.de/europe/turkey-latest.osm.pbf
+          curl -sfL --retry 3 -o ucretler.json https://motogrup.app/veri/ucretler.json
+          osmium tags-filter turkiye.osm.pbf barrier=toll_booth n/highway=motorway_junction \
+            -o giseler.osm.pbf --overwrite
+
+      - name: Eksik gişeleri bul
+        run: python3 tools/giseler.py ucretler.json giseler.osm.pbf gise-sonuc.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gise-sonuc
+          path: gise-sonuc.json
+          retention-days: 7
