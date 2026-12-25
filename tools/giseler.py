@@ -8,9 +8,13 @@ Genel kural (gişe başına elle konum girilmez):
      "gişe(leri)", "kavşağı" gibi ekler atılarak karşılaştırılır.
   2. Aday, aynı otoyolun konumu bilinen gişelerinden en çok YAKIN_KM uzakta olmalı
      (başka bölgedeki adaşları elenir).
-  3. Kavşak eşleşirse, kavşağa KAVSAK_GISE_M içindeki en yakın gişe noktası alınır; gişe
-     işaretli değilse kavşağın kendisi kullanılır ve "kavşak" diye belirtilir.
-  4. Birbirinden 2 km'den uzak birden çok aday kalırsa tahmin edilmez: "belirsiz" listesine.
+  3. Kavşak eşleşirse kavşağa KAVSAK_GISE_M içindeki gişe noktaları aday olur. Kavşağın kendisi
+     kullanılmaz: uygulama gişeyi rotanın 60 m yakınında arar, kavşak noktası ana yolda durur ve
+     otoyola giren rota oradan geçmeyebilir. Gişe işaretli değilse "bulunamayan".
+  4. Gişe noktaları AYNI_YER_M içinde kümelenir (bir gişenin iki yöndeki kulübeleri); küme
+     ortası tek nokta olur. Birden çok küme kalırsa tahmin edilmez: "belirsiz".
+  5. Tablodaki bilinen bir gişeye ya da başka bir eksik gişeye verilmiş küme tekrar verilmez:
+     çakışanlar "belirsiz" olur.
 Çıktı: {otoyol: {gişe: {e, b, kaynak, osm}}} + belirsiz + bulunamayan.
 """
 import json
@@ -23,7 +27,7 @@ import osmium
 
 YAKIN_KM = 150
 KAVSAK_GISE_M = 3000
-AYNI_YER_M = 2000
+AYNI_YER_M = 250
 
 
 def sade(s):
@@ -106,17 +110,11 @@ def main():
             if not adaylar:
                 for (lat, lon, oad, osm) in o.kavsaklar:
                     if ad_uyar(ad, oad) and yakin((lat, lon)):
-                        en, enm = None, None
                         for (glat, glon, _, gosm) in o.giseler:
                             m = mesafe((lat, lon), (glat, glon))
-                            if m <= KAVSAK_GISE_M and (enm is None or m < enm):
-                                en, enm = (glat, glon, gosm), m
-                        if en:
-                            adaylar.append({'e': round(en[0], 5), 'b': round(en[1], 5),
-                                            'kaynak': f'kavşak yanındaki gişe ({int(enm)} m)', 'osm': en[2], 'osm_ad': oad})
-                        else:
-                            adaylar.append({'e': round(lat, 5), 'b': round(lon, 5), 'kaynak': 'kavşak (gişe işaretli değil)',
-                                            'osm': osm, 'osm_ad': oad})
+                            if m <= KAVSAK_GISE_M:
+                                adaylar.append({'e': round(glat, 5), 'b': round(glon, 5),
+                                                'kaynak': f'"{oad}" kavşağına {int(m)} m', 'osm': gosm, 'osm_ad': oad})
             # Aynı yerdeki adayları (gişenin iki yönü) tek say.
             kumeler = []
             for a in adaylar:
@@ -137,6 +135,21 @@ def main():
             else:
                 yok.append({'otoyol': yol['ad'], 'gise': ad})
 
+    # Çakışma: bilinen bir gişeyle aynı yer ya da iki eksik gişeye aynı küme.
+    bilinenler = [(g[1], g[2], y['ad'], g[0]) for y in u['otoyollar'] for g in y['g'] if g[1] is not None and g[2] is not None]
+    tum = [(y, ad, d) for y, v in bulunan.items() for ad, d in v.items()]
+    for (y, ad, d) in tum:
+        p = (d['e'], d['b'])
+        cakisan = [f'{b[2]} / {b[3]} (bilinen)' for b in bilinenler if mesafe(p, (b[0], b[1])) <= AYNI_YER_M]
+        cakisan += [f'{y2} / {ad2}' for (y2, ad2, d2) in tum
+                    if (y2, ad2) != (y, ad) and mesafe(p, (d2['e'], d2['b'])) <= AYNI_YER_M]
+        if cakisan:
+            d['cakisan'] = cakisan
+    for (y, ad, d) in tum:
+        if d.get('cakisan'):
+            belirsiz.append({'otoyol': y, 'gise': ad, 'adaylar': [d], 'neden': 'aynı yer: ' + ', '.join(d['cakisan'])})
+            del bulunan[y][ad]
+    bulunan = {y: v for y, v in bulunan.items() if v}
     sonuc = {'bulunan': bulunan, 'belirsiz': belirsiz, 'bulunamayan': yok}
     json.dump(sonuc, open(cikti, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     n = sum(len(v) for v in bulunan.values())
