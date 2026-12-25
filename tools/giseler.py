@@ -57,7 +57,8 @@ class Okuyucu(osmium.SimpleHandler):
 
     def _ekle(self, tags, lat, lon, osm):
         adlar = [tags.get(k) for k in ('name', 'name:tr', 'official_name') if tags.get(k)]
-        if tags.get('barrier') == 'toll_booth':
+        # Kulübeli gişe ya da serbest geçiş (HGS) köprüsü: ikisi de giriş/çıkış noktası.
+        if tags.get('barrier') == 'toll_booth' or tags.get('highway') == 'toll_gantry':
             self.giseler.append((lat, lon, ' / '.join(adlar), osm))
         elif tags.get('highway') == 'motorway_junction' and adlar:
             self.kavsaklar.append((lat, lon, ' / '.join(adlar), osm))

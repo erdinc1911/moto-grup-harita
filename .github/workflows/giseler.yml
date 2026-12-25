@@ -26,7 +26,7 @@ jobs:
         run: |
           curl -sfL --retry 3 -o turkiye.osm.pbf https://download.geofabrik.de/europe/turkey-latest.osm.pbf
           curl -sfL --retry 3 -o ucretler.json https://motogrup.app/veri/ucretler.json
-          osmium tags-filter turkiye.osm.pbf barrier=toll_booth n/highway=motorway_junction \
+          osmium tags-filter turkiye.osm.pbf barrier=toll_booth n/highway=toll_gantry n/highway=motorway_junction \
             -o giseler.osm.pbf --overwrite
 
       - name: Eksik gişeleri bul
