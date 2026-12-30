@@ -31,6 +31,10 @@ SINIF = {
     'tertiary': 'yerel', 'unclassified': 'koy',
 }
 SINIF_SIRA = {'ana': 0, 'il': 1, 'yerel': 2, 'koy': 3}
+# Asfaltı kesin (etiketli) zeminler; köy yolunda (unclassified) bunlardan biri yoksa zemin bilinmiyor.
+ASFALT = {'asphalt', 'paved', 'concrete', 'concrete:plates', 'concrete:lanes', 'paving_stones', 'sett', 'chipseal'}
+# Bozuk yol (smoothness): listeye girmez.
+BOZUK = {'bad', 'very_bad', 'horrible', 'very_horrible', 'impassable'}
 TOPRAK = {'unpaved', 'gravel', 'dirt', 'ground', 'sand', 'grass', 'mud',
           'earth', 'fine_gravel', 'compacted', 'pebblestone', 'rock'}
 
@@ -280,6 +284,8 @@ def oku(yollar_pbf, yerler_pbf):
                 return  # bölünmüş yolun tek yönü; ya da tek yönlü sokak
             if t.get('surface', '') in TOPRAK or t.get('area') == 'yes':
                 return
+            if t.get('smoothness', '') in BOZUK or t.get('tracktype', '') in ('grade3', 'grade4', 'grade5'):
+                return
             if t.get('access') in ('no', 'private'):
                 return
             try:
@@ -299,6 +305,7 @@ def oku(yollar_pbf, yerler_pbf):
                 'son': w.nodes[-1].ref,
                 'n': n,
                 'sinif': sinif,
+                'asfalt': t.get('surface', '') in ASFALT,
             })
 
     class YerOkuyucu(osmium.SimpleHandler):
@@ -320,6 +327,8 @@ def oku(yollar_pbf, yerler_pbf):
 
 def hesapla(yollar, sehirler, koyler):
     adlar = {y['id']: (y['ad'], y['ref']) for y in yollar}
+    # Zemini bilinmeyen köy yolu parçaları (unclassified, asfalt etiketi yok).
+    zeminsiz = {y['id'] for y in yollar if y['sinif'] == 'koy' and not y['asfalt']}
     sonuc = []
     for ids, noktalar, sinif in zincirle(yollar):
         pr, temiz = parcalar(noktalar)
@@ -357,6 +366,9 @@ def hesapla(yollar, sehirler, koyler):
                       round(max(lats), 4), round(max(lons), 4)],
                 'p': kodla(sadelestir(p)),
             })
+            # z: 1 = zincirde zemin etiketi olmayan köy yolu var (asfaltı kesin değil).
+            if any(i in zeminsiz for i in ids):
+                sonuc[-1]['z'] = 1
     # Hem uzun hem sık virajlı yollar öne çıksın.
     sonuc.sort(key=lambda x: -x['_sira'])
     sonuc = sonuc[:EN_FAZLA_YOL]
