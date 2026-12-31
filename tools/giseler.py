@@ -13,8 +13,11 @@ Genel kural (gişe başına elle konum girilmez):
      otoyola giren rota oradan geçmeyebilir. Gişe işaretli değilse "bulunamayan".
   4. Gişe noktaları AYNI_YER_M içinde kümelenir (bir gişenin iki yöndeki kulübeleri); küme
      ortası tek nokta olur. Birden çok küme kalırsa tahmin edilmez: "belirsiz".
-  5. Tablodaki bilinen bir gişeye ya da başka bir eksik gişeye verilmiş küme tekrar verilmez:
-     çakışanlar "belirsiz" olur.
+  5. Birden çok küme kalırsa en yakın olan seçilir: kavşaktan bulunduysa kavşağa en yakın küme
+     (ikinciden en az 1,5 kat yakınsa), adından bulunduysa aynı otoyolun bilinen gişelerine en yakın
+     küme. Ayırt edilemezse "belirsiz".
+  6. Tablodaki bilinen bir gişeye verilmiş küme tekrar verilmez ("belirsiz"). İki eksik gişeye aynı
+     küme düşerse kavşağına en yakın olana verilir (adından bulunan önce), diğeri "belirsiz".
 Çıktı: {otoyol: {gişe: {e, b, kaynak, osm}}} + belirsiz + bulunamayan.
 """
 import json
@@ -114,7 +117,7 @@ def main():
                         for (glat, glon, _, gosm) in o.giseler:
                             m = mesafe((lat, lon), (glat, glon))
                             if m <= KAVSAK_GISE_M:
-                                adaylar.append({'e': round(glat, 5), 'b': round(glon, 5),
+                                adaylar.append({'e': round(glat, 5), 'b': round(glon, 5), 'uzak': m,
                                                 'kaynak': f'"{oad}" kavşağına {int(m)} m', 'osm': gosm, 'osm_ad': oad})
             # Aynı yerdeki adayları (gişenin iki yönü) tek say.
             kumeler = []
@@ -125,11 +128,25 @@ def main():
                         break
                 else:
                     kumeler.append([a])
+            if len(kumeler) > 1:
+                if all('uzak' in a for a in adaylar):
+                    sirali = sorted(kumeler, key=lambda k: min(a['uzak'] for a in k))
+                    d1 = min(a['uzak'] for a in sirali[0])
+                    d2 = min(a['uzak'] for a in sirali[1])
+                    if d1 * 1.5 <= d2:
+                        kumeler = [sirali[0]]
+                elif bilinen:
+                    def bilinene(k):
+                        return min(mesafe((k[0]['e'], k[0]['b']), b) for b in bilinen)
+                    sirali = sorted(kumeler, key=bilinene)
+                    if bilinene(sirali[0]) * 1.5 <= bilinene(sirali[1]):
+                        kumeler = [sirali[0]]
             if len(kumeler) == 1:
                 k = kumeler[0]
                 e = round(sum(a['e'] for a in k) / len(k), 5)
                 b = round(sum(a['b'] for a in k) / len(k), 5)
                 bulunan.setdefault(yol['ad'], {})[ad] = {'e': e, 'b': b, 'kaynak': k[0]['kaynak'],
+                                                         'uzak': min(a.get('uzak', 0) for a in k),
                                                          'osm': [a['osm'] for a in k], 'osm_ad': k[0]['osm_ad']}
             elif kumeler:
                 belirsiz.append({'otoyol': yol['ad'], 'gise': ad, 'adaylar': [k[0] for k in kumeler]})
@@ -142,8 +159,13 @@ def main():
     for (y, ad, d) in tum:
         p = (d['e'], d['b'])
         cakisan = [f'{b[2]} / {b[3]} (bilinen)' for b in bilinenler if mesafe(p, (b[0], b[1])) <= AYNI_YER_M]
-        cakisan += [f'{y2} / {ad2}' for (y2, ad2, d2) in tum
-                    if (y2, ad2) != (y, ad) and mesafe(p, (d2['e'], d2['b'])) <= AYNI_YER_M]
+        # Eksik iki gişe aynı yerde: kavşağına en yakın olan alır (eşitse ikisi de belirsiz).
+        for (y2, ad2, d2) in tum:
+            if (y2, ad2) == (y, ad) or mesafe(p, (d2['e'], d2['b'])) > AYNI_YER_M:
+                continue
+            if d['uzak'] < d2['uzak']:
+                continue
+            cakisan.append(f'{y2} / {ad2}')
         if cakisan:
             d['cakisan'] = cakisan
     for (y, ad, d) in tum:
